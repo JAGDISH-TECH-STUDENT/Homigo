@@ -5,7 +5,7 @@ const { clearCache } = require("../utils/cache.js");
 const TOMTOM_API_KEY = process.env.TOMTOM_API_KEY;
 
 module.exports.index = async (req, res) => {
-    const page = parseInt(req.query.page) || 1;
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
     const limit = parseInt(req.query.limit) || 20;
     const skip = (page - 1) * limit;
 
@@ -77,7 +77,7 @@ module.exports.showListing = async (req, res) => {
             // use default coords
         }
     }
-    res.json({ listing, coords, tomtomApiKey: process.env.TOMTOM_API_KEY || "" });
+    res.json({ listing, coords });
 };
 
 module.exports.createListing = async (req, res) => {
@@ -130,53 +130,85 @@ module.exports.createListing = async (req, res) => {
 
 module.exports.updateListing = async (req, res) => {
     const { id } = req.params;
-    
+    const payload = req.body.listing || req.body;
+
     const listingData = {
-      title: req.body.title,
-      description: req.body.description,
-      location: req.body.location,
-      country: req.body.country,
-      price: req.body.price,
-      category: req.body.category,
+      title: payload.title,
+      description: payload.description,
+      location: payload.location,
+      country: payload.country,
+      price: payload.price,
+      category: payload.category,
+      bedrooms: payload.bedrooms,
+      beds: payload.beds,
+      baths: payload.baths,
+      maxGuests: payload.maxGuests,
+      amenities: payload.amenities,
+      houseRules: payload.houseRules,
+      checkInTime: payload.checkInTime,
+      checkOutTime: payload.checkOutTime,
     };
-    
+
     let existingImages = [];
     if (req.body.existingImages) {
-      if (Array.isArray(req.body.existingImages)) {
-        existingImages = req.body.existingImages;
-      } else {
-        existingImages = [req.body.existingImages];
-      }
+      existingImages = Array.isArray(req.body.existingImages)
+        ? req.body.existingImages
+        : [req.body.existingImages];
     }
-    
+
     if (listingData.category === '') {
         delete listingData.category;
     }
-    
+
     const listing = await Listing.findById(id);
     if (!listing) {
         return res.status(404).json({ error: "Listing not found" });
     }
-    
-    // Only update fields that have values
-    if (listingData.title) listing.title = listingData.title;
-    if (listingData.description) listing.description = listingData.description;
-    if (listingData.location) listing.location = listingData.location;
-    if (listingData.country) listing.country = listingData.country;
-    if (listingData.price) listing.price = listingData.price;
-    if (listingData.category) listing.category = listingData.category;
-    
-    let finalImages = [];
-    
-    // Handle existing images - preserve URLs from the database if not explicitly removed
-    if (existingImages.length > 0) {
-      finalImages = existingImages.map(url => ({
-        url: url,
-        filename: url.split('/').pop() || 'image'
-      }));
+
+    const locationChanged = listingData.location && listingData.location !== listing.location;
+
+    if (listingData.title !== undefined) listing.title = listingData.title;
+    if (listingData.description !== undefined) listing.description = listingData.description;
+    if (listingData.location !== undefined) listing.location = listingData.location;
+    if (listingData.country !== undefined) listing.country = listingData.country;
+    if (listingData.price !== undefined) listing.price = Number(listingData.price);
+    if (listingData.category !== undefined) listing.category = listingData.category;
+    if (listingData.bedrooms !== undefined) listing.bedrooms = Number(listingData.bedrooms);
+    if (listingData.beds !== undefined) listing.beds = Number(listingData.beds);
+    if (listingData.baths !== undefined) listing.baths = Number(listingData.baths);
+    if (listingData.maxGuests !== undefined) listing.maxGuests = Number(listingData.maxGuests);
+    if (listingData.amenities !== undefined) {
+        listing.amenities = Array.isArray(listingData.amenities)
+            ? listingData.amenities
+            : [listingData.amenities];
     }
-    
-    // Handle new uploaded images
+    if (listingData.houseRules !== undefined) listing.houseRules = listingData.houseRules;
+    if (listingData.checkInTime !== undefined) listing.checkInTime = listingData.checkInTime;
+    if (listingData.checkOutTime !== undefined) listing.checkOutTime = listingData.checkOutTime;
+
+    if (locationChanged && process.env.TOMTOM_API_KEY) {
+        try {
+            const geoRes = await axios.get(`https://api.tomtom.com/search/2/geocode/${encodeURIComponent(listing.location)}.json?key=${process.env.TOMTOM_API_KEY}`);
+            if (geoRes.data.results && geoRes.data.results[0]?.position) {
+                const { lat, lon } = geoRes.data.results[0].position;
+                listing.geometry = { type: 'Point', coordinates: [lon, lat] };
+            }
+        } catch (e) {
+            // keep existing coordinates if geocoding fails
+        }
+    }
+
+    // Only keep existing image URLs that already belong to this listing (prevents URL injection)
+    const allowedExistingUrls = new Set((listing.images || []).map(img => img.url));
+    const existingByUrl = new Map((listing.images || []).map(img => [img.url, img]));
+    let finalImages = [];
+
+    if (existingImages.length > 0) {
+        finalImages = existingImages
+            .filter(url => typeof url === 'string' && allowedExistingUrls.has(url))
+            .map(url => existingByUrl.get(url));
+    }
+
     if (req.files && req.files.length > 0) {
         const newImages = req.files.map(file => ({
             url: file.path,
@@ -184,20 +216,18 @@ module.exports.updateListing = async (req, res) => {
         }));
         finalImages = [...finalImages, ...newImages];
     }
-    
-    // If no images at all, keep the old ones or add default
+
     if (finalImages.length === 0 && listing.images && listing.images.length > 0) {
-      finalImages = listing.images;
+        finalImages = listing.images;
     }
-    
-    // If still no images, add default
+
     if (finalImages.length === 0) {
-      finalImages = [{
-        url: "https://thumbs.dreamstime.com/z/no-photo-available-missing-image-no-image-symbol-isolated-white-background-no-photo-available-missing-image-no-image-272386839.jpg",
-        filename: "no-image"
-      }];
+        finalImages = [{
+            url: "https://thumbs.dreamstime.com/z/no-photo-available-missing-image-no-image-symbol-isolated-white-background-no-photo-available-missing-image-no-image-272386839.jpg",
+            filename: "no-image"
+        }];
     }
-    
+
     listing.images = finalImages;
     await listing.save();
     clearCache();
@@ -206,6 +236,17 @@ module.exports.updateListing = async (req, res) => {
 
 module.exports.deleteListing = async (req, res) => {
     const { id } = req.params;
+    const Booking = require("../models/booking");
+    const activeBooking = await Booking.exists({
+        listing: id,
+        status: "confirmed",
+        checkOut: { $gt: new Date() }
+    });
+    if (activeBooking) {
+        return res.status(409).json({
+            error: "Cannot delete a listing with active confirmed bookings. Please resolve or cancel them first."
+        });
+    }
     const listing = await Listing.findByIdAndDelete(id);
     if (!listing) {
         return res.status(404).json({ error: "Listing not found" });

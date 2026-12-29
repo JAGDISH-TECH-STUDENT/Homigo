@@ -16,25 +16,37 @@ async function confirmQrPayment(booking, payment) {
 }
 
 async function confirmCapturedPayment(payment, knownBooking = null) {
-  const booking = await Booking.findOne({
+  let booking = await Booking.findOne({
     $or: [
       { paymentOrderId: payment.order_id },
       { paymentQrCodeId: payment.qr_code_id }
     ],
     status: "pending"
-  }) || knownBooking;
+  });
+  if (!booking && knownBooking && knownBooking.status === "pending") {
+    booking = knownBooking;
+  }
+  if (!booking && knownBooking && knownBooking.status === "confirmed" && knownBooking.paymentId === payment.id) {
+    return true;
+  }
   if (!booking) return false;
-  if (payment.status !== "captured" || payment.amount !== booking.totalPrice * 100 || payment.currency !== "INR") return false;
+  const expectedAmount = Math.round(booking.totalPrice * 100);
+  if (payment.status !== "captured" || payment.amount !== expectedAmount || payment.currency !== "INR") return false;
 
   const lockUntil = new Date(Date.now() + 30 * 1000);
-  const lockedListing = await Listing.findOneAndUpdate(
-    {
-      _id: booking.listing,
-      $or: [{ bookingLockUntil: null }, { bookingLockUntil: { $lt: new Date() } }]
-    },
-    { $set: { bookingLockUntil: lockUntil } },
-    { new: true }
-  );
+  let lockedListing = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    lockedListing = await Listing.findOneAndUpdate(
+      {
+        _id: booking.listing,
+        $or: [{ bookingLockUntil: null }, { bookingLockUntil: { $lt: new Date() } }]
+      },
+      { $set: { bookingLockUntil: lockUntil } },
+      { new: true }
+    );
+    if (lockedListing) break;
+    await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+  }
   if (!lockedListing) return false;
 
   try {
@@ -193,7 +205,7 @@ router.post("/verify-payment", ensureAuth, async (req, res) => {
       razorpay.orders.fetch(razorpay_order_id),
       razorpay.payments.fetch(razorpay_payment_id)
     ]);
-    if (order.amount !== booking.totalPrice * 100 || order.currency !== "INR" || payment.order_id !== razorpay_order_id || payment.amount !== order.amount || payment.status !== "captured") {
+    if (order.amount !== Math.round(booking.totalPrice * 100) || order.currency !== "INR" || payment.order_id !== razorpay_order_id || payment.amount !== order.amount || payment.status !== "captured") {
       booking.paymentStatus = "failed";
       await booking.save();
       return res.status(400).json({ verified: false, error: "Payment details do not match booking" });

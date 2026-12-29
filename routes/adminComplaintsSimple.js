@@ -25,16 +25,21 @@ router.get("/", ensureAuth, ensureAdmin, async (req, res) => {
     }
 });
 
+const ALLOWED_STATUSES = ['open', 'in_progress', 'resolved', 'closed'];
+
 router.put("/:id/status", ensureAuth, ensureAdmin, async (req, res) => {
     try {
         const { status } = req.body;
+        if (!ALLOWED_STATUSES.includes(status)) {
+            return res.status(400).json({ error: "Invalid complaint status" });
+        }
         const complaint = await Complaint.findByIdAndUpdate(
             req.params.id,
             { 
                 status,
                 resolvedAt: status === 'resolved' ? new Date() : null
             },
-            { new: true }
+            { new: true, runValidators: true }
         ).populate("createdBy", "username email").populate("againstUser", "username email");
         
         if (!complaint) return res.status(404).json({ error: "Complaint not found" });
@@ -61,8 +66,14 @@ router.post("/:id/respond", ensureAuth, ensureAdmin, async (req, res) => {
         if (!complaint) return res.status(404).json({ error: "Complaint not found" });
         
         const responseMsg = req.body.message;
+        if (typeof responseMsg !== "string" || responseMsg.trim().length < 1 || responseMsg.length > 2000) {
+            return res.status(400).json({ error: "Response message must be between 1 and 2000 characters" });
+        }
+        if (req.body.status && !ALLOWED_STATUSES.includes(req.body.status)) {
+            return res.status(400).json({ error: "Invalid complaint status" });
+        }
         complaint.responses.push({
-            message: responseMsg,
+            message: responseMsg.trim(),
             respondedBy: req.user._id
         });
         

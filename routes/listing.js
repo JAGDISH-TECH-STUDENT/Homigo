@@ -19,20 +19,24 @@ const upload = multer({
     }
 });
 const { cache } = require("../utils/cache.js");
+const cachePublicOnly = (duration) => (req, res, next) => {
+    if (req.user) return next();
+    return cache(duration)(req, res, next);
+};
 
 router.use(methodOverride("_method"));
 
 router.route("/")
-    .get(cache("15 minutes"), wrapAsync(listingController.index))
+    .get(cachePublicOnly("15 minutes"), wrapAsync(listingController.index))
     .post(isHost, upload.array("images", 10), validateListing, wrapAsync(listingController.createListing));
 
-router.get("/search", cache("10 minutes"), wrapAsync(listingController.searchListings));
+router.get("/search", cachePublicOnly("10 minutes"), wrapAsync(listingController.searchListings));
 
 router.get("/host/listings", isLoggedIn, wrapAsync(listingController.getHostListings));
 
 router.get("/hosts", cache("15 minutes"), async (req, res) => {
     try {
-        const hosts = await User.find({ role: 'host' }).select('_id username email createdAt');
+        const hosts = await User.find({ role: 'host' }).select('_id username createdAt');
         res.json({ users: hosts });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -41,7 +45,7 @@ router.get("/hosts", cache("15 minutes"), async (req, res) => {
 
 router.get("/:id/bookings", isLoggedIn, wrapAsync(bookingController.getListingBookings));
 
-router.put("/:id", isLoggedIn, isOwner, upload.array("newImages", 10), wrapAsync(listingController.updateListing));
+router.put("/:id", isLoggedIn, isOwner, upload.array("newImages", 10), validateListing, wrapAsync(listingController.updateListing));
 
 router.get("/:id", (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {

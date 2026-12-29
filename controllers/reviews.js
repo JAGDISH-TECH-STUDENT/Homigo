@@ -1,5 +1,6 @@
 const Review = require("../models/review.js");
 const Listing = require("../models/listing.js");
+const Booking = require("../models/booking.js");
 
 module.exports.createReview = async (req, res) => {
     if (!req.user || req.user.role !== 'guest') {
@@ -8,6 +9,21 @@ module.exports.createReview = async (req, res) => {
     const listing = await Listing.findById(req.params.id);
     if (!listing) {
         return res.status(404).json({ error: "Listing not found" });
+    }
+    const hasBooking = await Booking.exists({
+        user: req.user._id,
+        listing: req.params.id,
+        status: { $in: ["confirmed", "completed"] }
+    });
+    if (!hasBooking) {
+        return res.status(403).json({ error: "Only guests with a confirmed or completed booking can review this listing" });
+    }
+    const alreadyReviewed = await Review.exists({
+        author: req.user._id,
+        listing: req.params.id
+    });
+    if (alreadyReviewed) {
+        return res.status(409).json({ error: "You have already reviewed this listing" });
     }
     const newReview = new Review({
         rating: req.body.review.rating,

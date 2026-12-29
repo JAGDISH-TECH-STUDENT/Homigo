@@ -35,6 +35,9 @@ module.exports.createBooking = async (req, res) => {
         if (nights < 1 || checkInDate < new Date(new Date().setHours(0, 0, 0, 0))) {
             return res.status(400).json({ error: "Check-out must be after check-in" });
         }
+        if (nights > 90) {
+            return res.status(400).json({ error: "Maximum stay duration is 90 nights" });
+        }
 
         const guestCount = Number(guests);
         if (!Number.isInteger(guestCount) || guestCount < 1 || (listing.maxGuests && guestCount > listing.maxGuests)) {
@@ -133,6 +136,9 @@ module.exports.cancelBooking = async (req, res) => {
     if (booking.status !== "confirmed") {
         return res.status(400).json({ error: "Only confirmed bookings can be cancelled" });
     }
+    if (booking.checkIn <= new Date()) {
+        return res.status(400).json({ error: "Bookings cannot be cancelled on or after check-in date" });
+    }
     if (booking.paymentId && booking.paymentStatus === "paid") {
         try {
             const refund = await razorpay.payments.refund(booking.paymentId, {
@@ -161,6 +167,9 @@ module.exports.deleteBooking = async (req, res) => {
     }
     if (booking.status !== "pending") {
         return res.status(400).json({ error: "Only pending bookings can be deleted" });
+    }
+    if (booking.paymentStatus === "created" || booking.paymentStatus === "paid") {
+        return res.status(409).json({ error: "Cannot delete a booking with an active or completed payment" });
     }
     await Booking.findByIdAndDelete(req.params.bookingId);
     res.json({ success: true, message: "Booking deleted" });
@@ -206,9 +215,47 @@ module.exports.confirmBooking = async (req, res) => {
     if (booking.status !== 'pending') {
         return res.status(400).json({ error: "Only pending bookings can be confirmed" });
     }
-    booking.status = 'confirmed';
-    await booking.save();
-    res.json({ success: true, booking });
+    if (booking.paymentStatus !== 'paid') {
+        return res.status(400).json({ error: "Only paid bookings can be confirmed" });
+    }
+
+    const lockUntil = new Date(Date.now() + 30 * 1000);
+    const lockedListing = await Listing.findOneAndUpdate(
+        {
+            _id: booking.listing._id,
+            $or: [
+                { bookingLockUntil: null },
+                { bookingLockUntil: { $lt: new Date() } }
+            ]
+        },
+        { $set: { bookingLockUntil: lockUntil } },
+        { new: true }
+    );
+    if (!lockedListing) {
+        return res.status(409).json({ error: "This listing is busy. Please try again in a moment." });
+    }
+
+    try {
+        const overlapping = await Booking.exists({
+            _id: { $ne: booking._id },
+            listing: booking.listing._id,
+            status: "confirmed",
+            checkIn: { $lt: booking.checkOut },
+            checkOut: { $gt: booking.checkIn }
+        });
+        if (overlapping) {
+            return res.status(409).json({ error: "These dates are already confirmed for another booking" });
+        }
+
+        booking.status = 'confirmed';
+        await booking.save();
+        res.json({ success: true, booking });
+    } finally {
+        await Listing.updateOne(
+            { _id: booking.listing._id, bookingLockUntil: lockUntil },
+            { $set: { bookingLockUntil: null } }
+        );
+    }
 };
 
 module.exports.rejectBooking = async (req, res) => {

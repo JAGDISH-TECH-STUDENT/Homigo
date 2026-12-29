@@ -22,33 +22,8 @@ if (process.env.REDIS_URL) {
         console.log("Connected to Redis");
     });
 
-    const redisStore = {
-        get: async (key) => {
-            try {
-                const data = await redis.get(key);
-                return data ? JSON.parse(data) : null;
-            } catch (e) {
-                return null;
-            }
-        },
-        set: async (key, value, duration) => {
-            try {
-                await redis.set(key, JSON.stringify(value), "EX", duration / 1000);
-            } catch (e) {
-                // fail silently
-            }
-        },
-        clear: async () => {
-            try {
-                await redis.flushdb();
-            } catch (e) {
-                // fail silently
-            }
-        }
-    };
-
     apicacheInstance = apicacheModule.newInstance();
-    apicacheInstance.options({ redis: redisStore });
+    apicacheInstance.options({ redisClient: redis });
     cache = apicacheInstance.middleware;
 } else {
     apicacheInstance = apicacheModule.newInstance();
@@ -62,6 +37,9 @@ function clearCache(target) {
         }
         if (typeof apicacheModule.clear === "function") {
             apicacheModule.clear(target);
+        }
+        if (redis && !target) {
+            redis.flushdb().catch(() => {});
         }
     } catch (e) {
         // fail silently

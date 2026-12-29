@@ -19,8 +19,13 @@ module.exports.isOwner = async (req, res, next) => {
 };
 
 module.exports.validateListing = (req, res, next) => {
-    const payload = req.body.listing || req.body;
-    const { error } = ListingSchema.validate({ listing: payload }, { abortEarly: false });
+    const rawPayload = req.body.listing || req.body;
+    const { existingImages, ...listingFields } = rawPayload || {};
+    const validationTarget = { listing: listingFields };
+    if (existingImages !== undefined) {
+        validationTarget.existingImages = existingImages;
+    }
+    const { error } = ListingSchema.validate(validationTarget, { abortEarly: false });
     if (error) {
         return res.status(400).json({ error: error.details.map(detail => detail.message).join(", ") });
     }
@@ -56,7 +61,7 @@ module.exports.isGuest = (req, res, next) => {
 };
 
 module.exports.isHost = (req, res, next) => {
-    if (!req.isAuthenticated()) {
+    if (!req.isAuthenticated() || req.user.blocked) {
         return res.status(401).json({ error: "You must be logged in" });
     }
     if (req.user.role !== 'host') {
@@ -66,7 +71,7 @@ module.exports.isHost = (req, res, next) => {
 };
 
 module.exports.isAdmin = (req, res, next) => {
-    if (!req.isAuthenticated()) {
+    if (!req.isAuthenticated() || req.user.blocked) {
         return res.status(401).json({ error: "You must be logged in" });
     }
     if (req.user.role !== 'admin') {

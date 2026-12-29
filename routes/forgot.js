@@ -5,13 +5,8 @@ const crypto = require("crypto");
 const { sendPasswordResetEmail } = require("../utils/mailer");
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
-
-function maskEmail(email) {
-  if (!email || !email.includes("@")) return email || "";
-  const [name, domain] = email.split("@");
-  if (name.length <= 2) return `${name[0]}***@${domain}`;
-  return `${name.slice(0, 2)}***${name.slice(-1)}@${domain}`;
-}
+const GENERIC_RESET_MESSAGE =
+  "If an account with that email or username exists, a password reset link has been sent. Please check your Inbox and Spam/Junk folder.";
 
 router.post("/", async (req, res) => {
   try {
@@ -27,15 +22,15 @@ router.post("/", async (req, res) => {
         { username: { $regex: `^${escaped}$`, $options: "i" } }
       ]
     });
-    
+
     if (!user) {
-      return res.status(404).json({
-        error: `This account does not exist. Please sign up first before attempting to reset your password.`,
-        notRegistered: true,
-        email: input
+      return res.json({
+        success: true,
+        message: GENERIC_RESET_MESSAGE,
+        warning: "Be sure to check your Spam or Junk folder if the email is not in your Inbox."
       });
     }
-    
+
     const resetToken = crypto.randomBytes(32).toString("hex");
     user.resetPasswordTokenHash = crypto.createHash("sha256").update(resetToken).digest("hex");
     user.resetPasswordExpiresAt = new Date(Date.now() + TOKEN_TTL_MS);
@@ -44,14 +39,10 @@ router.post("/", async (req, res) => {
     const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
     const resetUrl = `${clientOrigin}/forgot-password?token=${encodeURIComponent(resetToken)}`;
 
-    console.log("\n========================================");
-    console.log("🔑 PASSWORD RESET REQUESTED");
-    console.log(`User: ${user.username} (${user.email})`);
-    console.log(`Reset Link: ${resetUrl}`);
-    console.log("========================================\n");
+    if (process.env.NODE_ENV !== "production") {
+      console.log(`[DEV] Password reset requested for ${user.username}: ${resetUrl}`);
+    }
 
-    let mailSent = false;
-    let mailError = null;
     try {
       const mailResult = await sendPasswordResetEmail({
         recipient: user.email,
@@ -59,26 +50,17 @@ router.post("/", async (req, res) => {
         resetUrl
       });
       console.log("Password reset email accepted by SMTP", {
-        recipient: user.email,
         messageId: mailResult?.messageId,
         accepted: mailResult?.accepted,
         response: mailResult?.response
       });
-      mailSent = true;
     } catch (sendErr) {
       console.error("Nodemailer send error:", sendErr);
-      mailError = sendErr.message;
     }
 
-    const masked = maskEmail(user.email);
-    res.json({ 
-      success: true, 
-      message: mailSent 
-        ? `Password reset link sent to ${masked}. Please check your Inbox and Spam/Junk folder.`
-        : `Password reset link generated for ${masked}.`,
-      email: masked,
-      resetUrl,
-      mailSent,
+    res.json({
+      success: true,
+      message: GENERIC_RESET_MESSAGE,
       warning: "Be sure to check your Spam or Junk folder if the email is not in your Inbox."
     });
   } catch (err) {

@@ -13,9 +13,6 @@ export default function ForgotPassword() {
   const [step] = useState(resetToken ? 2 : 1);
   const [token] = useState(resetToken);
   const [newPassword, setNewPassword] = useState('');
-  const [devResetUrl, setDevResetUrl] = useState('');
-  const [sentEmail, setSentEmail] = useState('');
-  const [notRegistered, setNotRegistered] = useState(false);
 
   const handleSendEmail = async (e) => {
     e.preventDefault();
@@ -28,40 +25,14 @@ export default function ForgotPassword() {
     setLoading(true);
     setError('');
     setMessage('');
-    setDevResetUrl('');
-    setNotRegistered(false);
 
     try {
       const res = await API.post('/forgot', { email: cleanInput });
       const msg = res.data?.message || '';
-
-      // If backend signaled that account does not exist (even on 200 OK from older server cache)
-      if (
-        res.data?.notRegistered ||
-        (msg.toLowerCase().includes('if') && msg.toLowerCase().includes('exist'))
-      ) {
-        setNotRegistered(true);
-        setError('This email is not registered with us. Please sign up first before resetting your password.');
-        setLoading(false);
-        return;
-      }
-
-      setMessage(msg || 'Password reset link sent!');
-      if (res.data?.resetUrl) {
-        setDevResetUrl(res.data.resetUrl);
-      }
-      if (res.data?.email) {
-        setSentEmail(res.data.email);
-      }
+      setMessage(msg || 'If an account with that email or username exists, a password reset link has been sent.');
     } catch (err) {
-      const status = err.response?.status;
       const data = err.response?.data;
-      if (status === 404 || data?.notRegistered) {
-        setNotRegistered(true);
-        setError(data?.error || 'This account does not exist. Please sign up first before attempting to reset your password.');
-      } else {
-        setError(data?.error || 'Failed to send reset email. Please verify your account details.');
-      }
+      setError(data?.error || 'Failed to send reset email. Please try again later.');
     } finally {
       setLoading(false);
     }
@@ -114,42 +85,6 @@ export default function ForgotPassword() {
             <span style={{ flex: 1, lineHeight: '1.4' }}>{error}</span>
           </div>
         )}
-        {notRegistered && (
-          <div style={{
-            marginBottom: '1.25rem',
-            padding: '1.2rem',
-            background: '#eff6ff',
-            border: '1px solid #bfdbfe',
-            borderRadius: '16px',
-            textAlign: 'center'
-          }}>
-            <div style={{ width: 44, height: 44, borderRadius: '50%', background: '#fee2e2', color: '#dc2626', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.6rem', fontSize: '1.2rem' }}>
-              <i className="fa-solid fa-user-xmark"></i>
-            </div>
-            <h4 style={{ margin: '0 0 0.4rem 0', color: '#0f172a', fontSize: '1rem', fontWeight: 700 }}>
-              Account Not Registered
-            </h4>
-            <p style={{ margin: '0 0 0.9rem 0', color: '#475569', fontSize: '0.85rem', lineHeight: '1.45' }}>
-              You cannot reset a password for an email that is not registered. Please create your account first!
-            </p>
-            <Link
-              to={`/signup?email=${encodeURIComponent(email.trim())}`}
-              className="btn btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                padding: '0.6rem 1.4rem',
-                fontSize: '0.86rem',
-                fontWeight: 600,
-                textDecoration: 'none',
-                borderRadius: 'var(--radius-full)'
-              }}
-            >
-              <i className="fa-solid fa-user-plus"></i> Sign Up First
-            </Link>
-          </div>
-        )}
         {message && !error && <FlashMessage message={message} type="success" />}
 
         {step === 1 ? (
@@ -192,33 +127,6 @@ export default function ForgotPassword() {
                     Automated reset emails may land in your <strong>Spam</strong>, <strong>Junk</strong>, or <strong>Promotions</strong> folder depending on your email provider.
                   </div>
                 </div>
-
-                {devResetUrl && (
-                  <div style={{
-                    marginTop: '0.75rem',
-                    paddingTop: '0.75rem',
-                    borderTop: '1px solid #e2e8f0',
-                    textAlign: 'center'
-                  }}>
-                    <a
-                      href={devResetUrl}
-                      style={{
-                        display: 'inline-block',
-                        padding: '0.5rem 1rem',
-                        fontSize: '0.82rem',
-                        fontWeight: 600,
-                        color: '#0066ff',
-                        textDecoration: 'none',
-                        background: '#e0f0fe',
-                        border: '1px solid #bfdbfe',
-                        borderRadius: 'var(--radius-full)'
-                      }}
-                    >
-                      <i className="fa-solid fa-arrow-up-right-from-square" style={{ marginRight: 6 }}></i>
-                      Open Reset Page Directly
-                    </a>
-                  </div>
-                )}
               </div>
             )}
           </div>

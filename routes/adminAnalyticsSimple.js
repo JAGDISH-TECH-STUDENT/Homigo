@@ -5,8 +5,9 @@ const Listing = require("../models/listing");
 const Booking = require("../models/booking");
 const Review = require("../models/review");
 const { cache } = require("../utils/cache.js");
+const { ensureAuth, ensureAdmin } = require("../middleware/auth");
 
-router.get("/", cache("5 minutes"), async (req, res) => {
+router.get("/", ensureAuth, ensureAdmin, cache("5 minutes"), async (req, res) => {
     try {
         const totalUsers = await User.countDocuments();
         const totalHosts = await User.countDocuments({ role: 'host' });
