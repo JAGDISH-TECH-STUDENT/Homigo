@@ -2,14 +2,17 @@ import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 
-import icon from 'leaflet/dist/images/marker-icon.png';
-import iconShadow from 'leaflet/dist/images/marker-shadow.png';
-
-const DefaultIcon = L.icon({
-  iconUrl: icon,
-  shadowUrl: iconShadow,
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
+const DefaultIcon = L.divIcon({
+  className: 'custom-map-marker',
+  html: `<div style="display:flex;align-items:center;justify-content:center;width:36px;height:36px;filter:drop-shadow(0 4px 6px rgba(0,0,0,0.3));">
+    <svg width="32" height="36" viewBox="0 0 24 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 0C5.37 0 0 5.37 0 12C0 20.5 12 28 12 28C12 28 24 20.5 24 12C24 5.37 18.63 0 12 0Z" fill="#0066ff"/>
+      <circle cx="12" cy="11.5" r="4.5" fill="#ffffff"/>
+    </svg>
+  </div>`,
+  iconSize: [36, 36],
+  iconAnchor: [18, 36],
+  popupAnchor: [0, -34],
 });
 
 L.Marker.prototype.options.icon = DefaultIcon;
