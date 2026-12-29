@@ -1,10 +1,11 @@
 const express = require("express");
 const router = express.Router();
 const wrapAsync = require("../utils/wrapAsync");
-const { isAdmin } = require("../middleware");
+const { isAdmin, validateObjectId } = require("../middleware");
 const adminController = require("../controllers/admin");
 
 router.use(isAdmin);
+router.param("id", (req, res, next) => validateObjectId("id")(req, res, next));
 
 router.get("/dashboard", wrapAsync(adminController.renderDashboard));
 router.get("/notifications", wrapAsync(adminController.renderNotifications));

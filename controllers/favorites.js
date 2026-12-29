@@ -22,7 +22,7 @@ module.exports.toggleFavorite = async (req, res) => {
 
 module.exports.getFavorites = async (req, res) => {
     const favorites = await Favorite.find({ user: req.user._id })
-        .populate({ path: "listing", populate: { path: "owner" } })
+        .populate({ path: "listing", populate: { path: "owner", select: "username" } })
         .sort({ createdAt: -1 });
     res.json({ favorites });
 };

@@ -1,10 +1,18 @@
 const express = require("express");
 const router = express.Router();
+const mongoose = require("mongoose");
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
 const Booking = require("../models/booking");
 const Listing = require("../models/listing");
 const { ensureAuth } = require("../middleware/auth");
+
+function ensureGuest(req, res, next) {
+  if (req.user?.role !== "guest") {
+    return res.status(403).json({ error: "Only guest accounts can perform payment actions" });
+  }
+  next();
+}
 
 const razorpay = new Razorpay({
   key_id: process.env.RAZORPAY_KEY_ID,
@@ -72,8 +80,11 @@ async function confirmCapturedPayment(payment, knownBooking = null) {
   }
 }
 
-router.post("/create-order", ensureAuth, async (req, res) => {
+router.post("/create-order", ensureAuth, ensureGuest, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.body.bookingId)) {
+      return res.status(400).json({ error: "Invalid booking ID" });
+    }
     const booking = await Booking.findOne({ _id: req.body.bookingId, user: req.user._id, status: "pending" }).populate("listing", "title");
     if (!booking) return res.status(404).json({ error: "Pending booking not found" });
     if (booking.paymentOrderId) return res.json({ orderId: booking.paymentOrderId, amount: booking.totalPrice * 100, keyId: process.env.RAZORPAY_KEY_ID });
@@ -103,8 +114,11 @@ router.post("/create-order", ensureAuth, async (req, res) => {
   }
 });
 
-router.post("/create-qr", ensureAuth, async (req, res) => {
+router.post("/create-qr", ensureAuth, ensureGuest, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.body.bookingId)) {
+      return res.status(400).json({ error: "Invalid booking ID" });
+    }
     const booking = await Booking.findOne({ _id: req.body.bookingId, user: req.user._id, status: "pending" }).populate("listing", "title");
     if (!booking) return res.status(404).json({ error: "Pending booking not found" });
     if (booking.paymentQrCodeId && booking.paymentQrImageUrl) {
@@ -136,8 +150,11 @@ router.post("/create-qr", ensureAuth, async (req, res) => {
   }
 });
 
-router.get("/qr-status/:bookingId", ensureAuth, async (req, res) => {
+router.get("/qr-status/:bookingId", ensureAuth, ensureGuest, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.bookingId)) {
+      return res.status(400).json({ error: "Invalid booking ID" });
+    }
     const booking = await Booking.findOne({ _id: req.params.bookingId, user: req.user._id, status: "pending" });
     if (!booking || !booking.paymentQrCodeId) return res.status(404).json({ error: "QR payment not found" });
     const response = await razorpay.qrCode.fetchAllPayments(booking.paymentQrCodeId);
@@ -183,7 +200,7 @@ router.post("/webhook", async (req, res) => {
   }
 });
 
-router.post("/verify-payment", ensureAuth, async (req, res) => {
+router.post("/verify-payment", ensureAuth, ensureGuest, async (req, res) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
     const booking = await Booking.findOne({ paymentOrderId: razorpay_order_id, user: req.user._id });

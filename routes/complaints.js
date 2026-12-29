@@ -119,6 +119,9 @@ router.get("/", ensureAuth, async (req, res) => {
 
 router.get("/:id", ensureAuth, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Invalid complaint ID" });
+    }
     const complaint = await Complaint.findById(req.params.id)
       .populate("createdBy", "username email")
       .populate("againstUser", "username email")
@@ -136,6 +139,9 @@ router.get("/:id", ensureAuth, async (req, res) => {
 
 router.post("/:id/respond", ensureAuth, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Invalid complaint ID" });
+    }
     const complaint = await Complaint.findById(req.params.id);
     if (!complaint) return res.status(404).json({ error: "Complaint not found" });
     const canRespond = complaint.createdBy.equals(req.user._id)

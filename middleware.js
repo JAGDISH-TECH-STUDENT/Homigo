@@ -1,6 +1,17 @@
+const mongoose = require("mongoose");
 const Listing = require("./models/listing.js");
 const Review = require("./models/review.js");
 const { ListingSchema, reviewSchema } = require("./schema.js");
+
+module.exports.validateObjectId = (...paramNames) => (req, res, next) => {
+    for (const name of paramNames) {
+        const value = req.params[name];
+        if (value !== undefined && !mongoose.isValidObjectId(value)) {
+            return res.status(400).json({ error: `Invalid ${name}` });
+        }
+    }
+    next();
+};
 
 module.exports.isLoggedIn = (req, res, next) => {
     if (!req.isAuthenticated() || req.user.blocked) {

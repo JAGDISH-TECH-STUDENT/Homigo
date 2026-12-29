@@ -194,19 +194,21 @@ module.exports.renderDashboard = async (req, res) => {
     }
 };
 
+const SAFE_USER_FIELDS = 'username email role blocked blockReason blockedAt createdAt';
+
 module.exports.renderUsers = async (req, res) => {
     const { page = 1, limit = 20 } = req.query;
     const safePage = Math.max(parseInt(page) || 1, 1);
     const safeLimit = Math.min(Math.max(parseInt(limit) || 20, 1), 100);
     const [users, total] = await Promise.all([
-        User.find().sort({ _id: -1 }).skip((safePage - 1) * safeLimit).limit(safeLimit),
+        User.find().select(SAFE_USER_FIELDS).sort({ _id: -1 }).skip((safePage - 1) * safeLimit).limit(safeLimit),
         User.countDocuments()
     ]);
     res.json({ users, pagination: { page: safePage, limit: safeLimit, total, pages: Math.ceil(total / safeLimit) } });
 };
 
 module.exports.renderEditUser = async (req, res) => {
-    const user = await User.findById(req.params.id);
+    const user = await User.findById(req.params.id).select(SAFE_USER_FIELDS);
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json({ user });
 };

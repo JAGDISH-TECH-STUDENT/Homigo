@@ -83,7 +83,7 @@ function AppLayout() {
             <Route path="/bookings" element={<PrivateRoute><BookingIndex /></PrivateRoute>} />
             <Route path="/bookings/:bookingId" element={<PrivateRoute><BookingShow /></PrivateRoute>} />
             <Route path="/favorites" element={<PrivateRoute><Favorites /></PrivateRoute>} />
-            <Route path="/complaints" element={<Complaints />} />
+            <Route path="/complaints" element={<PrivateRoute><Complaints /></PrivateRoute>} />
             <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
             <Route path="/admin/users" element={<AdminRoute><AdminUsers /></AdminRoute>} />
             <Route path="/admin/listings" element={<AdminRoute><AdminListings /></AdminRoute>} />
